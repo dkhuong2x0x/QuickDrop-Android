@@ -3,6 +3,7 @@ package com.example.quickdrop
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
@@ -41,11 +42,13 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 
 class FileTransferServer(
-    private val context: Context,
+    context: Context,
     private val onFileReceived: (String) -> Unit
 ) {
+    private val appContext = context.applicationContext
     private var server: ApplicationEngine? = null
     private val httpClient = OkHttpClient()
+
     @Volatile
     var sharedFileUri: Uri? = null
 
@@ -53,13 +56,19 @@ class FileTransferServer(
         CoroutineScope(Dispatchers.IO).launch {
             server = embeddedServer(CIO, port = port) {
                 routing {
+                    // Endpoint de may khac quet mang LAN nhan dien thiet bi QuickDrop
+                    get("/ping") {
+                        call.respondText("QUICKDROP|${Build.MODEL}", ContentType.Text.Plain)
+                    }
+
+                    // Trang web mo nhanh bang cach quet ma QR tren iPhone / PC
                     get("/") {
                         val fileName = sharedFileUri?.let { getFileName(it) }
                         val downloadBlock = if (fileName != null) {
                             """<p>File đang chia sẻ: <b>$fileName</b></p>
-                               <a href="/download"><button style="padding:12px 20px;font-size:16px;">Tải về máy</button></a>"""
+                               <a href="/download"><button style="width:100%;padding:14px;font-size:16px;background:#1A73E8;color:#fff;border:none;border-radius:10px;">Tải về máy</button></a>"""
                         } else {
-                            "<p>Máy Android chưa chọn file để gửi.</p>"
+                            "<p style='color:#666;'>Máy Android chưa chọn file để gửi.</p>"
                         }
 
                         val html = """
@@ -70,15 +79,17 @@ class FileTransferServer(
                                 <meta name="viewport" content="width=device-width, initial-scale=1">
                                 <title>QuickDrop</title>
                             </head>
-                            <body style="font-family:sans-serif;padding:24px;max-width:480px;margin:auto;">
-                                <h2>QuickDrop LAN</h2>
-                                $downloadBlock
-                                <hr style="margin:24px 0;">
-                                <h3>Gửi file sang Android</h3>
-                                <form action="/upload" method="post" enctype="multipart/form-data">
-                                    <input type="file" name="file" required /><br><br>
-                                    <button type="submit" style="padding:12px 20px;font-size:16px;">Gửi ngay</button>
-                                </form>
+                            <body style="font-family:-apple-system,sans-serif;padding:24px;max-width:480px;margin:auto;background:#f8f9fa;">
+                                <div style="background:#fff;padding:20px;border-radius:14px;box-shadow:0 2px 8px rgba(0,0,0,0.08);">
+                                    <h2 style="margin-top:0;">QuickDrop (${Build.MODEL})</h2>
+                                    $downloadBlock
+                                    <hr style="margin:24px 0;border:none;border-top:1px solid #eee;">
+                                    <h3 style="margin-top:0;">Gửi file sang Android</h3>
+                                    <form action="/upload" method="post" enctype="multipart/form-data">
+                                        <input type="file" name="file" required style="width:100%;margin-bottom:14px;" />
+                                        <button type="submit" style="width:100%;padding:14px;font-size:16px;background:#188038;color:#fff;border:none;border-radius:10px;">Gửi ngay</button>
+                                    </form>
+                                </div>
                             </body>
                             </html>
                         """.trimIndent()
@@ -93,8 +104,9 @@ class FileTransferServer(
                             ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, name).toString()
                         )
                         call.respondOutputStream {
-                            this@FileTransferServer.context.contentResolver.openInputStream(uri)?.use { input ->
-                                input.copyTo(this)
+                            val out = this
+                            appContext.contentResolver.openInputStream(uri)?.use { input ->
+                                input.copyTo(out)
                             }
                         }
                     }
@@ -126,12 +138,12 @@ class FileTransferServer(
 
     suspend fun sendFileToPeer(peer: PeerDevice, fileUri: Uri): Boolean = withContext(Dispatchers.IO) {
         val fileName = getFileName(fileUri)
-        val mimeType = context.contentResolver.getType(fileUri) ?: "application/octet-stream"
+        val mimeType = appContext.contentResolver.getType(fileUri) ?: "application/octet-stream"
 
         val streamBody = object : RequestBody() {
             override fun contentType() = mimeType.toMediaType()
             override fun writeTo(sink: BufferedSink) {
-                context.contentResolver.openInputStream(fileUri)?.use { input ->
+                appContext.contentResolver.openInputStream(fileUri)?.use { input ->
                     sink.writeAll(input.source())
                 }
             }
@@ -157,12 +169,12 @@ class FileTransferServer(
             put(MediaStore.Downloads.DISPLAY_NAME, fileName)
             put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
         }
-        val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return
-        context.contentResolver.openOutputStream(uri)?.use(writer)
+        val uri = appContext.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return
+        appContext.contentResolver.openOutputStream(uri)?.use(writer)
     }
 
     fun getFileName(uri: Uri): String {
-        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+        appContext.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
             val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
             if (cursor.moveToFirst() && idx >= 0) return cursor.getString(idx)
         }
@@ -176,7 +188,16 @@ class FileTransferServer(
     companion object {
         fun getLocalIpAddress(): String {
             return runCatching {
-                NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+                val interfaces = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+                    .filter { it.isUp && !it.isLoopback }
+
+                val preferred = interfaces.filter { iface ->
+                    val n = iface.name.lowercase()
+                    n.startsWith("wlan") || n.startsWith("ap") || n.startsWith("swlan") || n.startsWith("eth")
+                }
+
+                val candidates = preferred + interfaces
+                candidates
                     .flatMap { it.inetAddresses.toList() }
                     .firstOrNull { !it.isLoopbackAddress && it is Inet4Address }
                     ?.hostAddress

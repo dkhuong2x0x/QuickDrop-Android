@@ -1,13 +1,10 @@
-# QuickDrop (Android LAN File Sharing)
+# QuickDrop v1.1 (Android LAN File Sharing + QR + LAN Scan)
 
-## Cách 1: Tự động build file .apk trên GitHub (không cần cài Android Studio)
-1. Tạo một repository mới trên GitHub (Public hoặc Private đều được).
-2. Giải nén file ZIP này và tải toàn bộ thư mục/file lên repository đó (bao gồm cả thư mục ẩn `.github/workflows/build-apk.yml`).
-3. Vào tab **Actions** trên GitHub → chọn workflow **Build QuickDrop APK** (chờ khoảng 2–3 phút để build xong).
-4. Kéo xuống mục **Artifacts** → tải **QuickDrop-APK** về, giải nén lấy file `app-debug.apk` cài thẳng lên điện thoại Android.
+## Tinh nang moi
+- Hien thi ma QR truc tiep tren app (cham vao ma QR de phong to) de iPhone/PC quet mo nhanh tren Safari, khong can go IP:port.
+- Tu dong quet toan bo mang cuc bo (/24 LAN Subnet Scan) ket hop mDNS de tim thay may Android dang mo QuickDrop ngay ca khi router chan mDNS.
 
-## Cách 2: Build trên máy tính bằng Android Studio
-1. Giải nén file ZIP.
-2. Mở Android Studio → **Open** → chọn thư mục vừa giải nén → chờ Gradle sync xong.
-3. Chọn menu **Build → Build Bundle(s) / APK(s) → Build APK(s)**.
-4. File APK nằm tại: `app/build/outputs/apk/debug/app-debug.apk`.
+## Build APK tren GitHub Actions
+1. Giai nen file ZIP va day de toan bo file len repository GitHub cua ban.
+2. Vao tab **Actions** -> cho workflow **Build QuickDrop APK** chay xong (khoang 2 phut).
+3. Tai artifact **QuickDrop-APK** -> giai nen lay `app-debug.apk` cai len may Android.
