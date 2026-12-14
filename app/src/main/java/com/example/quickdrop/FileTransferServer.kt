@@ -93,7 +93,7 @@ class FileTransferServer(
                             ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, name).toString()
                         )
                         call.respondOutputStream {
-                            context.contentResolver.openInputStream(uri)?.use { input ->
+                            this@FileTransferServer.context.contentResolver.openInputStream(uri)?.use { input ->
                                 input.copyTo(this)
                             }
                         }
